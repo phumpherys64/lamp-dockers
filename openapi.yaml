@@ -1,0 +1,163 @@
+openapi: 3.0.3
+info:
+  title: LAMP Docker Notes API
+  version: 1.0.0
+  description: Simple JSON API for notes with search and pagination.
+servers:
+  - url: http://localhost:{port}
+    variables:
+      port:
+        default: "8080"
+        description: Host port mapped to the app container.
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: PHPSESSID
+      description: PHP session cookie. Establish by visiting `/` or calling `/csrf.php`.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: CSRF token from `/csrf.php` or embedded in the HTML forms.
+  schemas:
+    Note:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        title: { type: string, example: Hello }
+        body: { type: string, example: World }
+        created_at: { type: string, example: 2025-01-01 12:00:00 }
+    NoteInput:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string }
+        body: { type: string }
+    ListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Note' }
+        meta:
+          type: object
+          properties:
+            total: { type: integer }
+            page: { type: integer }
+            per_page: { type: integer }
+            pages: { type: integer }
+            q: { type: string }
+paths:
+  /api.php:
+    get:
+      summary: List notes or fetch single note if `id` is provided
+      parameters:
+        - in: query
+          name: id
+          schema: { type: integer }
+          description: If provided, returns a single note.
+        - in: query
+          name: q
+          schema: { type: string }
+          description: Search query (matches title/body).
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: per_page
+          schema: { type: integer, default: 10, maximum: 100 }
+      responses:
+        '200':
+          description: List or single note
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ListResponse'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Note' }
+        '404': { description: Not found }
+    post:
+      summary: Create a note
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoteInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: { type: integer }
+                      title: { type: string }
+                      body: { type: string }
+        '422': { description: Validation error }
+        '403': { description: CSRF/session missing or invalid }
+    put:
+      summary: Update a note (full)
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { type: integer }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoteInput' }
+      responses:
+        '200': { description: Updated }
+        '400': { description: Missing id }
+        '422': { description: Validation error }
+        '403': { description: CSRF/session missing or invalid }
+    patch:
+      summary: Update a note (partial)
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { type: integer }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoteInput' }
+      responses:
+        '200': { description: Updated }
+        '400': { description: Missing id }
+        '422': { description: Validation error }
+        '403': { description: CSRF/session missing or invalid }
+    delete:
+      summary: Delete a note
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { type: integer }
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+      responses:
+        '204': { description: Deleted }
+        '400': { description: Missing id }
+        '403': { description: CSRF/session missing or invalid }
+

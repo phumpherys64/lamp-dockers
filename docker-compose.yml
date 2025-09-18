@@ -1,0 +1,97 @@
+services:
+  app:
+    build: ./php
+    container_name: lamp-app
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - ./src:/var/www/html
+      - ./php/php.ini:/usr/local/etc/php/conf.d/custom.ini:ro
+    environment:
+      - DB_HOST=mysql
+      - DB_NAME=${MYSQL_DATABASE:-app_db}
+      - DB_USER=${MYSQL_USER:-app_user}
+      - DB_PASS=${MYSQL_PASSWORD:-app_password}
+      - PHP_ENABLE_XDEBUG=${PHP_ENABLE_XDEBUG:-0}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  mysqld-exporter:
+    image: prom/mysqld-exporter:v0.15.1
+    container_name: lamp-mysqld-exporter
+    environment:
+      - DATA_SOURCE_NAME=${MYSQL_EXPORTER_USER:-exporter}:${MYSQL_EXPORTER_PASSWORD:-exporter_password}@(mysql:3306)/
+    depends_on:
+      - mysql
+
+  apache-exporter:
+    image: prometheuscommunity/apache-exporter:v0.13.4
+    container_name: lamp-apache-exporter
+    command: ["--scrape_uri=http://app/server-status?auto"]
+    depends_on:
+      - app
+    ports:
+      - "9117:9117"
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: lamp-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - mysqld-exporter
+      - apache-exporter
+
+  grafana:
+    image: grafana/grafana:11.1.4
+    container_name: lamp-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+
+  mysql:
+    image: mysql:8.0
+    container_name: lamp-mysql
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-app_db}
+      MYSQL_USER: ${MYSQL_USER:-app_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-app_password}
+      MYSQL_INITDB_SKIP_TZINFO: 1
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$${MYSQL_ROOT_PASSWORD} || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  phpmyadmin:
+    image: phpmyadmin:5-apache
+    container_name: lamp-phpmyadmin
+    depends_on:
+      - mysql
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: mysql
+      PMA_USER: ${MYSQL_USER:-app_user}
+      PMA_PASSWORD: ${MYSQL_PASSWORD:-app_password}
+
+volumes:
+  db_data:
+  grafana-data:
